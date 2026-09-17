@@ -699,6 +699,87 @@ class WeatherAlertWorker(
      * agenda-item valt (zelfde scan als Dag ervoor/Zelfde dag) — de melding blijft in beide
      * gevallen getimed rond het agenda-item zelf.
      */
+    /**
+     * Zoekt vanaf [startIndex] het eerstvolgende agenda-item op dezelfde kalenderdag als
+     * [dayDate] dat daadwerkelijk een melding oplevert (via [evaluate]), en slaat items over die
+     * al gemarkeerd zijn via [isAlreadyFired]. Gebruikt door de dag-anchor-check hieronder: het
+     * eerste agenda-item van een dag moet ook melden als het slechte weer pas bij een later
+     * agenda-item diezelfde dag zit (bv. de fietstocht terug naar huis 's avonds) - de gebruiker
+     * vertrekt immers maar 1x en wil dat dan al weten, niet pas vlak voor dat latere item.
+     */
+    private suspend fun <T> findFirstTriggeringInDay(
+        events: List<AlarmItem>,
+        startIndex: Int,
+        zone: ZoneId,
+        dayDate: LocalDate,
+        isAlreadyFired: (AlarmItem) -> Boolean,
+        evaluate: suspend (AlarmItem) -> T?
+    ): Pair<AlarmItem, T>? {
+        var i = startIndex
+        while (i < events.size) {
+            val candidate = events[i]
+            if (Instant.ofEpochMilli(candidate.epochMillis).atZone(zone).toLocalDate() != dayDate) break
+            if (!isAlreadyFired(candidate)) {
+                val value = evaluate(candidate)
+                if (value != null) return candidate to value
+            }
+            i++
+        }
+        return null
+    }
+
+    /** Berekent de slecht-weer-labels voor 1 agenda-item, volgens de "Hele dag"/"Bereik"-instelling. Null = geen weerdata. */
+    private suspend fun computeBadWeatherLabels(
+        context: Context,
+        repo: WeatherRepository,
+        forecast: WeatherForecast,
+        lat: Double,
+        lon: Double,
+        model: String,
+        event: AlarmItem,
+        wholeDay: Boolean,
+        rangeMinutes: Int,
+        rainEnabled: Boolean,
+        rainThreshold: Int
+    ): Pair<List<WeatherReason>, Int?>? {
+        val zone = ZoneId.systemDefault()
+        if (wholeDay) {
+            val eventDate = Instant.ofEpochMilli(event.epochMillis).atZone(zone).toLocalDate()
+            val dayStart = eventDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val dayEnd = eventDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val scan = scanBadWeatherWindow(forecast, dayStart, dayEnd)
+            val labels = activeWeatherAlertsForScan(context, scan, rainEnabled, rainThreshold, forecast)
+            return labels to rainAlertProbability(scan, rainEnabled, rainThreshold)
+        }
+        if (rangeMinutes > 1) {
+            val rangeMs = rangeMinutes * 60_000L
+            val scan = scanBadWeatherWindow(forecast, event.epochMillis - rangeMs, event.epochMillis + rangeMs)
+            val labels = activeWeatherAlertsForScan(context, scan, rainEnabled, rainThreshold, forecast)
+            return labels to rainAlertProbability(scan, rainEnabled, rainThreshold)
+        }
+        // Het uurblok waarin de afspraak valt, niet het dichtstbijzijnde uurstempel: neerslag en
+        // neerslagkans beschrijven bij Open-Meteo het uur vóór het stempel, dus voor een afspraak
+        // om 14:20 keek dit voorheen naar de regen tussen 13:00 en 14:00. Zie
+        // WeatherRepository.getPrecipitationHourForTime.
+        val eventWeather = repo.getPrecipitationHourForTime(lat, lon, event.epochMillis, model).getOrNull() ?: return null
+        // Ook bij "kijk puur naar het exacte tijdstip" hoort een tijdvak in de melding: dat ene uur
+        // zegt niets over hoe lang de bui aanhoudt, dus wordt die vanaf daar doorgemeten. Alleen aan
+        // de regen-redenen hangen - onweer of hagel in dezelfde melding hebben hun eigen tijd.
+        val rainPeriod = rainPeriodAround(forecast, eventWeather.timestamp, rainThreshold)
+        val labels = activeWeatherAlerts(
+            context, eventWeather.weatherCode, eventWeather.condition, eventWeather.temperature,
+            eventWeather.precipitationProbability, eventWeather.precipitation, eventWeather.windGusts,
+            rainEnabled, rainThreshold
+        ).map { alert ->
+            if (alert.reason.type.isRainLike) alert.reason.withPeriod(rainPeriod) else alert.reason
+        }
+        val rainProbability = rainAlertProbabilityForHour(
+            eventWeather.condition, eventWeather.precipitationProbability, eventWeather.precipitation,
+            rainEnabled, rainThreshold
+        )
+        return labels to rainProbability
+    }
+
     private suspend fun collectBadWeatherFires(
         context: Context,
         repo: WeatherRepository,
@@ -731,7 +812,7 @@ class WeatherAlertWorker(
         var fired = countFiredToday(BADWEATHER_COUNT_PREFIX, today)
         val result = mutableListOf<BadWeatherFire>()
 
-        for (event in events) {
+        for ((index, event) in events.withIndex()) {
             if (fired >= maxPerDay) {
                 Log.d(TAG, "collectBadWeatherFires: maxPerDay ($maxPerDay) al bereikt, stop")
                 break
@@ -751,59 +832,45 @@ class WeatherAlertWorker(
                     "venster=[-$TRIGGER_PAST_GRACE_MINUTES, 0] rainEnabled=$rainEnabled rainThreshold=$rainThreshold"
             )
             if (minutesUntilTrigger !in -TRIGGER_PAST_GRACE_MINUTES..0) continue
-            if (hasFiredToday("badweather_beforeevent_${event.id}_${event.epochMillis}", today)) {
+            val ownKey = "badweather_beforeevent_${event.id}_${event.epochMillis}"
+            if (hasFiredToday(ownKey, today)) {
                 Log.d(TAG, "collectBadWeatherFires: event='${event.label}' al afgegaan vandaag, overslaan")
                 continue
             }
 
-            val labels: List<WeatherReason>
-            val rainProbability: Int?
-            if (wholeDay) {
-                val eventDate = Instant.ofEpochMilli(event.epochMillis).atZone(zone).toLocalDate()
-                val dayStart = eventDate.atStartOfDay(zone).toInstant().toEpochMilli()
-                val dayEnd = eventDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val scan = scanBadWeatherWindow(forecast, dayStart, dayEnd)
-                labels = activeWeatherAlertsForScan(context, scan, rainEnabled, rainThreshold, forecast)
-                rainProbability = rainAlertProbability(scan, rainEnabled, rainThreshold)
-            } else if (rangeMinutes > 1) {
-                val rangeMs = rangeMinutes * 60_000L
-                val scan = scanBadWeatherWindow(forecast, event.epochMillis - rangeMs, event.epochMillis + rangeMs)
-                labels = activeWeatherAlertsForScan(context, scan, rainEnabled, rainThreshold, forecast)
-                rainProbability = rainAlertProbability(scan, rainEnabled, rainThreshold)
-                Log.d(TAG, "collectBadWeatherFires: event='${event.label}' bereik=±${rangeMinutes}min labels=$labels rainProbability=$rainProbability")
-            } else {
-                // Het uurblok waarin de afspraak valt, niet het dichtstbijzijnde uurstempel: neerslag
-                // en neerslagkans beschrijven bij Open-Meteo het uur vóór het stempel, dus voor een
-                // afspraak om 14:20 keek dit voorheen naar de regen tussen 13:00 en 14:00. Zie
-                // WeatherRepository.getPrecipitationHourForTime.
-                val eventWeather = repo.getPrecipitationHourForTime(lat, lon, event.epochMillis, model).getOrNull()
-                if (eventWeather == null) {
-                    Log.w(TAG, "collectBadWeatherFires: event='${event.label}' geen weerdata voor dat tijdstip, overslaan")
-                    continue
-                }
-                // Ook bij "kijk puur naar het exacte tijdstip" hoort een tijdvak in de melding: dat
-                // ene uur zegt niets over hoe lang de bui aanhoudt, dus wordt die vanaf daar
-                // doorgemeten. Alleen aan de regen-redenen hangen - onweer of hagel in dezelfde
-                // melding hebben hun eigen tijd.
-                val rainPeriod = rainPeriodAround(forecast, eventWeather.timestamp, rainThreshold)
-                labels = activeWeatherAlerts(
-                    context, eventWeather.weatherCode, eventWeather.condition, eventWeather.temperature,
-                    eventWeather.precipitationProbability, eventWeather.precipitation, eventWeather.windGusts,
-                    rainEnabled, rainThreshold
-                ).map { alert ->
-                    if (alert.reason.type.isRainLike) alert.reason.withPeriod(rainPeriod) else alert.reason
-                }
-                rainProbability = rainAlertProbabilityForHour(
-                    eventWeather.condition, eventWeather.precipitationProbability, eventWeather.precipitation,
-                    rainEnabled, rainThreshold
+            val eventDate = Instant.ofEpochMilli(event.epochMillis).atZone(zone).toLocalDate()
+            val isFirstOfDay = index == 0 ||
+                Instant.ofEpochMilli(events[index - 1].epochMillis).atZone(zone).toLocalDate() != eventDate
+            val dayAnchorKey = "badweather_headsup_${event.id}_${event.epochMillis}"
+
+            if (isFirstOfDay && !hasFiredToday(dayAnchorKey, today)) {
+                // Eerste agenda-item van de dag: kijk niet alleen naar dit item zelf, maar naar de
+                // hele dag - slecht weer bij een later agenda-item moet al hier gemeld worden, want
+                // de gebruiker vertrekt (en checkt de app) vóór het eerste agenda-item, niet vóór elk item.
+                val found = findFirstTriggeringInDay(
+                    events, index, zone, eventDate,
+                    isAlreadyFired = { c -> hasFiredToday("badweather_beforeevent_${c.id}_${c.epochMillis}", today) },
+                    evaluate = { c ->
+                        val pair = computeBadWeatherLabels(context, repo, forecast, lat, lon, model, c, wholeDay, rangeMinutes, rainEnabled, rainThreshold)
+                        if (pair != null && pair.first.isNotEmpty()) pair else null
+                    }
                 )
-                Log.d(
-                    TAG,
-                    "collectBadWeatherFires: event='${event.label}' weerCode=${eventWeather.weatherCode} " +
-                        "condition=${eventWeather.condition} precipProb=${eventWeather.precipitationProbability} " +
-                        "precip=${eventWeather.precipitation} labels=$labels rainProbability=$rainProbability"
-                )
+                markFiredToday(dayAnchorKey, today)
+                if (found != null) {
+                    val (fireEvent, pair) = found
+                    Log.d(TAG, "collectBadWeatherFires: dag-heads-up via event='${fireEvent.label}' (eerste item van de dag='${event.label}')")
+                    result.add(BadWeatherFire(fireEvent, pair.first, pair.second))
+                    fired++
+                }
+                continue
             }
+
+            val pair = computeBadWeatherLabels(context, repo, forecast, lat, lon, model, event, wholeDay, rangeMinutes, rainEnabled, rainThreshold)
+            if (pair == null) {
+                Log.w(TAG, "collectBadWeatherFires: event='${event.label}' geen weerdata voor dat tijdstip, overslaan")
+                continue
+            }
+            val (labels, rainProbability) = pair
             if (labels.isEmpty()) {
                 Log.d(TAG, "collectBadWeatherFires: event='${event.label}' geen labels, geen melding")
                 continue
@@ -822,6 +889,29 @@ class WeatherAlertWorker(
      * agenda-item met 24u later. Aan: vergelijkt de max. temperatuur van de hele kalenderdag van
      * het agenda-item met de dag erna (zelfde vergelijking als Dag van tevoren/Dag zelf).
      */
+    /** Berekent de temperatuurwissel voor 1 agenda-item, volgens de "Hele dag"-instelling. Null = geen wissel/data. */
+    private suspend fun computeTempChange(
+        repo: WeatherRepository,
+        forecast: WeatherForecast,
+        lat: Double,
+        lon: Double,
+        model: String,
+        event: AlarmItem,
+        wholeDay: Boolean
+    ): Pair<Double, Double>? {
+        val zone = ZoneId.systemDefault()
+        if (wholeDay) {
+            val eventDate = Instant.ofEpochMilli(event.epochMillis).atZone(zone).toLocalDate()
+            val maxToday = computeMaxTempForDate(forecast, eventDate) ?: return null
+            val maxTomorrow = computeMaxTempForDate(forecast, eventDate.plusDays(1)) ?: return null
+            return (maxTomorrow - maxToday) to maxTomorrow
+        }
+        val tomorrowMillis = event.epochMillis + 24 * 60 * 60 * 1000L
+        val d = repo.getTemperatureChange(lat, lon, event.epochMillis, tomorrowMillis, model).getOrNull() ?: return null
+        val temp = repo.getWeatherForTime(lat, lon, tomorrowMillis, model).getOrNull()?.temperature ?: return null
+        return d to temp
+    }
+
     private suspend fun collectTempChangeFires(
         context: Context,
         repo: WeatherRepository,
@@ -849,7 +939,7 @@ class WeatherAlertWorker(
         var fired = countFiredToday(TEMPCHANGE_COUNT_PREFIX, today)
         val result = mutableListOf<TempChangeFire>()
 
-        for (event in events) {
+        for ((index, event) in events.withIndex()) {
             if (fired >= maxPerDay) {
                 Log.d(TAG, "collectTempChangeFires: maxPerDay ($maxPerDay) al bereikt, stop")
                 break
@@ -862,23 +952,45 @@ class WeatherAlertWorker(
                     "venster=[-$TRIGGER_PAST_GRACE_MINUTES, 0] threshold=$threshold"
             )
             if (minutesUntilTrigger !in -TRIGGER_PAST_GRACE_MINUTES..0) continue
-            if (hasFiredToday("tempchange_firstevent_${event.id}_${event.epochMillis}", today)) {
+            val ownKey = "tempchange_firstevent_${event.id}_${event.epochMillis}"
+            if (hasFiredToday(ownKey, today)) {
                 Log.d(TAG, "collectTempChangeFires: event='${event.label}' al afgegaan vandaag, overslaan")
                 continue
             }
 
-            val (diff, maxTemp) = if (wholeDay) {
-                val eventDate = Instant.ofEpochMilli(event.epochMillis).atZone(zone).toLocalDate()
-                val maxToday = computeMaxTempForDate(forecast, eventDate)
-                val maxTomorrow = computeMaxTempForDate(forecast, eventDate.plusDays(1))
-                if (maxToday == null || maxTomorrow == null) continue
-                (maxTomorrow - maxToday) to maxTomorrow
-            } else {
-                val tomorrowMillis = event.epochMillis + 24 * 60 * 60 * 1000L
-                val d = repo.getTemperatureChange(lat, lon, event.epochMillis, tomorrowMillis, model).getOrNull() ?: continue
-                val temp = repo.getWeatherForTime(lat, lon, tomorrowMillis, model).getOrNull()?.temperature ?: continue
-                d to temp
+            val eventDate = Instant.ofEpochMilli(event.epochMillis).atZone(zone).toLocalDate()
+            val isFirstOfDay = index == 0 ||
+                Instant.ofEpochMilli(events[index - 1].epochMillis).atZone(zone).toLocalDate() != eventDate
+            val dayAnchorKey = "tempchange_headsup_${event.id}_${event.epochMillis}"
+
+            if (isFirstOfDay && !hasFiredToday(dayAnchorKey, today)) {
+                // Eerste agenda-item van de dag: kijk niet alleen naar dit item zelf, maar naar de
+                // hele dag - een temperatuurwissel bij een later agenda-item moet al hier gemeld
+                // worden, vóór vertrek, zelfde redenering als collectBadWeatherFires hierboven.
+                val found = findFirstTriggeringInDay(
+                    events, index, zone, eventDate,
+                    isAlreadyFired = { c -> hasFiredToday("tempchange_firstevent_${c.id}_${c.epochMillis}", today) },
+                    evaluate = { c ->
+                        val change = computeTempChange(repo, forecast, lat, lon, model, c, wholeDay)
+                        if (change != null && kotlin.math.abs(change.first) >= threshold) change else null
+                    }
+                )
+                markFiredToday(dayAnchorKey, today)
+                if (found != null) {
+                    val (fireEvent, change) = found
+                    Log.d(TAG, "collectTempChangeFires: dag-heads-up via event='${fireEvent.label}' (eerste item van de dag='${event.label}')")
+                    result.add(TempChangeFire(fireEvent, change.first, threshold, change.second))
+                    fired++
+                }
+                continue
             }
+
+            val change = computeTempChange(repo, forecast, lat, lon, model, event, wholeDay)
+            if (change == null) {
+                Log.d(TAG, "collectTempChangeFires: event='${event.label}' geen wissel/data, geen melding")
+                continue
+            }
+            val (diff, maxTemp) = change
             Log.d(TAG, "collectTempChangeFires: event='${event.label}' diff=$diff maxTemp=$maxTemp threshold=$threshold")
             if (kotlin.math.abs(diff) < threshold) {
                 Log.d(TAG, "collectTempChangeFires: event='${event.label}' diff onder drempel, geen melding")
