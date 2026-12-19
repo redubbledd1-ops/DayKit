@@ -33,3 +33,12 @@ local.properties
 *.aab
 *.keystore
 *.jks
+app/release/
+
+# python bytecode van de Home Assistant-integratie
+__pycache__/
+*.py[cod]
+*$py.class
+
+# lokale Claude-worktrees horen niet in de projectmap
+.claude/worktrees/

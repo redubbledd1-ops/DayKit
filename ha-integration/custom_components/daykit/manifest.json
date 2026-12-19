@@ -3,8 +3,8 @@
   "name": "DayKit",
   "codeowners": ["@redubbledD"],
   "config_flow": true,
-  "documentation": "https://github.com/redubbledD/daykit",
-  "issue_tracker": "https://github.com/redubbledD/daykit/issues",
+  "documentation": "https://github.com/redubbledd1-ops/DayKit",
+  "issue_tracker": "https://github.com/redubbledd1-ops/DayKit/issues",
   "iot_class": "local_push",
   "requirements": ["qrcode==7.4.2", "icmplib==3.0.4"],
   "version": "0.7.1"

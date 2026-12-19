@@ -27,8 +27,8 @@ via de HA UI.
 
 ## Installatie (huidige fase — handmatig)
 
-1. Kopieer de map `custom_components/daykit/` naar de `custom_components/`
-   map van je Home Assistant config.
+1. Kopieer de map `ha-integration/custom_components/daykit/` naar de
+   `custom_components/` map van je Home Assistant config.
 2. Herstart Home Assistant.
 3. Instellingen → Apparaten & diensten → Integratie toevoegen → "DayKit".
 4. Kies je fallback-speaker (`media_player.*`), optioneel een aanwezigheids-entity
