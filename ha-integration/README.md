@@ -1,8 +1,10 @@
 # DayKit (Home Assistant custom integration)
 
-Native vervanging voor de handmatig opgezette combinatie van input_helpers +
-YAML-automations + losse AppDaemon-app. Eén integratie die zichzelf installeert
-via de HA UI.
+Native replacement for the manually built combination of input_helpers,
+YAML automations, and a separate AppDaemon app. One integration that installs
+itself through the HA UI.
+
+The rest of this document is implementation notes for the integration.
 
 ## Wat dit oplost t.o.v. de handmatige opzet
 

@@ -1,4 +1,4 @@
-# rommel van het systeem en de editor
+# OS and editor clutter
 .DS_Store
 Thumbs.db
 desktop.ini
@@ -8,20 +8,20 @@ desktop.ini
 *.iml
 *.swp
 *~
-# een geheugendump van de JVM (Android Studio zet hem in de
-# projectmap): honderden MB, en boven de 100 MB weigert GitHub de
-# hele push — ook als het bestand allang weg is, want het staat dan
-# nog in je geschiedenis
+# JVM heap dump (Android Studio writes these into the project
+# folder). Hundreds of MB, and GitHub rejects the whole push
+# above 100 MB — even after the file is gone, because it stays
+# in history.
 *.hprof
 
-# sleutels en wachtwoorden horen niet in de geschiedenis
+# keys and passwords do not belong in history
 .env
 .env.*
 !.env.example
 *.pem
 *.key
 
-# gradle/android — dit is gegenereerd, het hoort niet in git
+# gradle/android — generated, does not belong in git
 .gradle/
 build/
 */build/
@@ -35,10 +35,10 @@ local.properties
 *.jks
 app/release/
 
-# python bytecode van de Home Assistant-integratie
+# Python bytecode from the Home Assistant integration
 __pycache__/
 *.py[cod]
 *$py.class
 
-# lokale Claude-worktrees horen niet in de projectmap
+# local Claude worktrees do not belong in the project folder
 .claude/worktrees/

@@ -1,65 +1,74 @@
 # DayKit
 
-<img src="play-assets/daykit_icon_A_faithful_512.png" width="96" alt="DayKit-icoon">
+<img src="docs/play-assets/daykit_icon_A_faithful_512.png" width="96" alt="DayKit icon">
 
-DayKit is een Android-app voor je dag: een wekker die je agenda leest, plus timers, weer, een witgoed-planner en een rekenmachine. Home Assistant is optioneel.
+**[Download the latest APK](https://github.com/redubbledd1-ops/DayKit/releases/latest/download/DayKit.apk)** · [All downloads](https://github.com/redubbledd1-ops/DayKit/releases/latest)
 
-De app staat nog niet in de Play Store. Tot die tijd installeer je hem zelf vanaf deze repository.
+DayKit is an Android toolkit for your day: a calendar-aware alarm clock, plus timers, weather, an appliance planner, and a calculator. Home Assistant pairing is optional.
+
+The app is not on the Play Store yet. Download the latest APK above, or build it yourself from this repository.
 
 - Package: `com.dd.daykit`
-- Minimaal: Android 8.0 (API 26)
-- Huidige versie: 20
+- Minimum: Android 8.0 (API 26)
+- Current version: 20
 
-## Wat de app doet
+## What it does
 
-- **Agenda-wekker.** DayKit leest de agenda's op je telefoon en zet je wekker op basis van je afspraken. Verschuift een afspraak, dan schuift het alarm mee.
-- **Timers en stopwatch.** Meerdere timers tegelijk, elk met eigen geluid, volume en trilstand.
-- **Witgoed-planner.** Reken uit wanneer de was of vaat klaar is, of hoe laat je moet starten om op tijd klaar te zijn.
-- **Weer.** Verwachting, dagelijkse melding, waarschuwing bij slecht weer rond een afspraak, en een seintje bij een grote temperatuursprong.
-- **Rekenmachine.** Gewoon bij de hand in dezelfde app.
-- **Home Assistant (optioneel).** Koppelen met QR of code, scripts starten bij alarm of timer, aanwezigheid, uit-bed-check en wekgeluid via een speaker in huis.
+- **Calendar alarms.** DayKit reads the calendars on your phone and sets your alarm around upcoming appointments. If a meeting moves, the alarm moves with it.
+- **Timers and stopwatch.** Run several timers at once, each with its own sound, volume, and vibration.
+- **Appliance planner.** See when a wash or dishwasher cycle will finish, or work backwards from the time you want it done.
+- **Weather.** Forecast, daily notification, a warning when bad weather overlaps a calendar appointment, and an alert for a sharp temperature change.
+- **Calculator.** A simple calculator in the same app.
+- **Home Assistant (optional).** Pair with a QR code or setup code, run scripts when an alarm or timer fires, use presence and out-of-bed checks, and play the wake-up sound on a speaker in the house.
 
-Geen account, geen advertenties. Agenda-gegevens blijven op de telefoon. Locatie wordt alleen gebruikt voor het weer.
+No account, no ads. Calendar data stays on the phone. Location is used only for the weather forecast.
 
-## App installeren vanaf git
+## Install the APK
 
-Je hebt nodig:
+1. Download [DayKit.apk](https://github.com/redubbledd1-ops/DayKit/releases/latest/download/DayKit.apk).
+2. Open the file on your phone.
+3. If Android asks, allow installs from this source.
+4. Open DayKit and grant calendar, notifications, exact alarms, and location.
+
+## Build from source
+
+You need:
 
 - [Git](https://git-scm.com/)
-- JDK 17 of nieuwer
-- Android SDK (via [Android Studio](https://developer.android.com/studio) is het makkelijkst), met platform 35
-- Een Android-telefoon met USB-debugging, of een emulator
+- JDK 17 or newer
+- Android SDK, preferably via [Android Studio](https://developer.android.com/studio), with platform 35
+- An Android phone with USB debugging, or an emulator
 
-### 1. Repository ophalen
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/redubbledd1-ops/DayKit.git
 cd DayKit
 ```
 
-### 2. SDK-pad zetten
+### 2. Point Gradle at your SDK
 
-Kopieer het voorbeeldbestand en vul jouw SDK-pad in:
+Copy the example file and fill in your SDK path:
 
 ```bash
-copy local.properties.example local.properties
+copy docs/local.properties.example local.properties
 ```
 
-Op Windows staat de SDK meestal hier:
+On Windows the SDK is usually here:
 
 ```properties
-sdk.dir=C\:\\Users\\JOUWNAAM\\AppData\\Local\\Android\\Sdk
+sdk.dir=C\:\\Users\\YOURNAME\\AppData\\Local\\Android\\Sdk
 ```
 
-Op macOS of Linux bijvoorbeeld:
+On macOS or Linux, for example:
 
 ```properties
-sdk.dir=/Users/JOUWNAAM/Library/Android/sdk
+sdk.dir=/Users/YOURNAME/Library/Android/sdk
 ```
 
-Android Studio maakt `local.properties` ook zelf aan als je het project opent.
+Android Studio also creates `local.properties` when you open the project.
 
-### 3. Debug-APK bouwen
+### 3. Build a debug APK
 
 Windows:
 
@@ -67,56 +76,55 @@ Windows:
 gradlew.bat assembleDebug
 ```
 
-macOS of Linux:
+macOS or Linux:
 
 ```bash
 chmod +x gradlew
 ./gradlew assembleDebug
 ```
 
-De APK komt hier terecht:
+The APK is written to:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 4. Op de telefoon zetten
+### 4. Install it on the phone
 
-Zet USB-debugging aan, sluit de telefoon aan, en installeer:
+Enable USB debugging, connect the phone, then install:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Op Windows kun je ook dit script gebruiken; het bouwt en installeert in één keer:
+On Windows you can also build and install in one step:
 
 ```bat
 scripts\install-debug.bat
 ```
 
-Daarna DayKit openen. Bij de eerste start vraagt de app om agenda, meldingen, exacte alarmen en locatie. Zonder die rechten kunnen wekker en weer niet goed werken. Op veel telefoons moet je DayKit ook uitzonderen van batterijoptimalisatie, anders kan een alarm te laat of helemaal niet afgaan.
+Open DayKit after installing. On first launch the app asks for calendar, notifications, exact alarms, and location. Without those permissions, alarms and weather cannot work reliably. On many phones you also need to exclude DayKit from battery optimization, otherwise an alarm can fire late or not at all.
 
-## Home Assistant (optioneel)
+## Home Assistant (optional)
 
-DayKit werkt zonder Home Assistant. Wil je de koppeling wel:
+DayKit works without Home Assistant. To pair it:
 
-1. Kopieer `ha-integration/custom_components/daykit/` naar de `custom_components/` map van je Home Assistant-config.
-2. Herstart Home Assistant.
-3. Ga naar Instellingen → Apparaten & diensten → Integratie toevoegen → **DayKit**.
-4. Koppel de app via Instellingen → Home Assistant, met QR-code of de 6-cijferige code.
+1. Copy `ha-integration/custom_components/daykit/` into the `custom_components/` folder of your Home Assistant config.
+2. Restart Home Assistant.
+3. Go to Settings → Devices & services → Add integration → **DayKit**.
+4. Pair the app from Settings → Home Assistant, using the QR code or the 6-digit code.
 
-Technische details staan in [`ha-integration/README.md`](ha-integration/README.md).
+Technical details are in [`ha-integration/README.md`](ha-integration/README.md).
 
-## Projectindeling
+## Project layout
 
 ```text
-app/                 Android-app
+app/                 Android app
 ha-integration/      Home Assistant custom integration
-play-assets/         icoon- en screenshotmateriaal voor later in de Play Store
-docs/                store-teksten
-scripts/             lokale bouw- en installatiehulp
+docs/                store copy, Play Store assets, SDK example file
+scripts/             local build and install helpers
 ```
 
 ## Status
 
-DayKit is bruikbaar, maar nog niet in de Play Store. Installeren gaat nu via deze git-repository en een zelfgebouwde APK. Feedback is welkom via [Issues](https://github.com/redubbledd1-ops/DayKit/issues).
+DayKit is usable, but not on the Play Store yet. The latest APK is on the [downloads page](https://github.com/redubbledd1-ops/DayKit/releases/latest). Feedback is welcome in [Issues](https://github.com/redubbledd1-ops/DayKit/issues).

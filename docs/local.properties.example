@@ -1,11 +1,11 @@
-## Kopieer dit bestand naar local.properties en vul jouw Android SDK-pad in.
-## local.properties zelf hoort niet in git.
+## Copy this file to local.properties and fill in your Android SDK path.
+## local.properties itself must not be committed.
 
-# Windows, pas JOUWNAAM aan:
-sdk.dir=C\:\\Users\\JOUWNAAM\\AppData\\Local\\Android\\Sdk
+# Windows, replace YOURNAME:
+sdk.dir=C\:\\Users\\YOURNAME\\AppData\\Local\\Android\\Sdk
 
 # macOS:
-# sdk.dir=/Users/JOUWNAAM/Library/Android/sdk
+# sdk.dir=/Users/YOURNAME/Library/Android/sdk
 
 # Linux:
-# sdk.dir=/home/JOUWNAAM/Android/Sdk
+# sdk.dir=/home/YOURNAME/Android/Sdk

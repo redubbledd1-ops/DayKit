@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,15 +20,32 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
       - name: Build debug APK
         run: |
           chmod +x gradlew
+          SDKMANAGER="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
           ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk DayKit.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: daykit-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: DayKit.apk
           if-no-files-found: error
+
+      - name: Publish latest APK
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest DayKit APK
+          body: |
+            Download **DayKit.apk** and open it on your Android phone.
+            If Android asks, allow installs from this source.
+          files: DayKit.apk
+          fail_on_unmatched_files: true
+          make_latest: true
